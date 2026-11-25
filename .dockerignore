@@ -5,4 +5,4 @@
 !.env.example
 .vscode
 .DS_Store
-*.log
+*.logdocker 
