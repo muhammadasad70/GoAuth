@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/muhammadasad70/goauth/internal/cache"
 	"github.com/muhammadasad70/goauth/internal/config"
 	"github.com/muhammadasad70/goauth/internal/database"
 	"github.com/muhammadasad70/goauth/internal/handler"
@@ -37,6 +38,19 @@ func main() {
 		log.Fatal("JWT_SECRET must contain at least 32 bytes")
 
 	}
+	redisAddr := os.Getenv("REDIS_ADDR")
+	if redisAddr == "" {
+		log.Fatal("REDIS_ADDR is required")
+	}
+	redisClient, err := cache.NewRedisClient(
+		context.Background(),
+		redisAddr,
+	)
+	if err != nil {
+		log.Fatalf("failed to connect redis: %v", err)
+	}
+	defer redisClient.Close()
+	log.Println("Redis connected successfully")
 
 	userRepo := repository.NewUserRepository(pool)
 

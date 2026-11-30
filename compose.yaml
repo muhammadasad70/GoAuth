@@ -6,6 +6,8 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:${DB_PASSWORD}@db:5432/goauth?sslmode=disable
       JWT_SECRET: ${JWT_SECRET}
+      REDIS_ADDR: redis:6379
+
     depends_on:
       db:
         condition: service_healthy
@@ -39,7 +41,19 @@ services:
     depends_on:
       migrate:
         condition: "service_completed_successfully"
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 volumes:
   postgres_data:
+  redis_data:
 
 
