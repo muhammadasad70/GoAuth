@@ -14,6 +14,7 @@ import (
 	"github.com/muhammadasad70/goauth/internal/middleware"
 	"github.com/muhammadasad70/goauth/internal/repository"
 	"github.com/muhammadasad70/goauth/internal/service"
+	"github.com/muhammadasad70/goauth/internal/session"
 )
 
 func main() {
@@ -51,10 +52,11 @@ func main() {
 	}
 	defer redisClient.Close()
 	log.Println("Redis connected successfully")
+	sessionStore := session.NewRedisStore(redisClient)
 
 	userRepo := repository.NewUserRepository(pool)
 
-	authService := service.NewAuthService(userRepo, []byte(jwtSecret))
+	authService := service.NewAuthService(userRepo, []byte(jwtSecret), sessionStore)
 
 	authHandler := handler.NewAuthHandler(authService)
 
@@ -64,7 +66,7 @@ func main() {
 	mux.HandleFunc("POST /register", authHandler.Register)
 	mux.HandleFunc("POST /login", authHandler.Login)
 	mux.Handle(
-		"GET /profile", middleware.AuthMiddleware([]byte(jwtSecret))(http.HandlerFunc(handler.ProfileHandler)),
+		"GET /profile", middleware.AuthMiddleware([]byte(jwtSecret), sessionStore)(http.HandlerFunc(handler.ProfileHandler)),
 	)
 
 	log.Println("Server running on the port", cfg.Port)
