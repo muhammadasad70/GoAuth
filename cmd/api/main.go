@@ -68,6 +68,9 @@ func main() {
 	mux.Handle(
 		"GET /profile", middleware.AuthMiddleware([]byte(jwtSecret), sessionStore)(http.HandlerFunc(handler.ProfileHandler)),
 	)
+	mux.Handle(
+		"POST /logout", middleware.AuthMiddleware([]byte(jwtSecret), sessionStore)(http.HandlerFunc(authHandler.Logout)),
+	)
 
 	log.Println("Server running on the port", cfg.Port)
 	log.Fatal(http.ListenAndServe(":"+cfg.Port, mux))

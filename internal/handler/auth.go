@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/muhammadasad70/goauth/internal/middleware"
 	"github.com/muhammadasad70/goauth/internal/service"
 )
 
@@ -37,6 +38,10 @@ type AuthService interface {
 		email string,
 		password string,
 	) (service.LoginResult, error)
+	LogoutUser(
+		ctx context.Context,
+		sessionID string,
+	) error
 }
 type AuthHandler struct {
 	service AuthService
@@ -114,4 +119,19 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "Application/json")
 	json.NewEncoder(w).Encode(response)
+}
+func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
+	sessionID, ok := middleware.GetSessionID(r.Context())
+	if !ok || sessionID == "" {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+
+	}
+	if err := h.service.LogoutUser(r.Context(), sessionID); err != nil {
+		http.Error(w, "logout failed", http.StatusInternalServerError)
+		return
+
+	}
+	w.WriteHeader(http.StatusNoContent)
+
 }

@@ -205,3 +205,12 @@ func (s *AuthService) LoginUser(
 		AccesseToken: accessToken,
 	}, nil
 }
+func (s *AuthService) LogoutUser(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return errors.New("sessionID is required")
+	}
+	if err := s.session.DeleteSession(ctx, sessionID); err != nil {
+		return fmt.Errorf("logout user: %w", err)
+	}
+	return nil
+}
