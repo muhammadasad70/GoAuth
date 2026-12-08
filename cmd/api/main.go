@@ -12,6 +12,7 @@ import (
 	"github.com/muhammadasad70/goauth/internal/database"
 	"github.com/muhammadasad70/goauth/internal/handler"
 	"github.com/muhammadasad70/goauth/internal/middleware"
+	"github.com/muhammadasad70/goauth/internal/ratelimit"
 	"github.com/muhammadasad70/goauth/internal/repository"
 	"github.com/muhammadasad70/goauth/internal/service"
 	"github.com/muhammadasad70/goauth/internal/session"
@@ -47,6 +48,7 @@ func main() {
 		context.Background(),
 		redisAddr,
 	)
+	redisLimiter := ratelimit.NewRedisLimiter(redisClient)
 	if err != nil {
 		log.Fatalf("failed to connect redis: %v", err)
 	}
@@ -63,8 +65,10 @@ func main() {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", handler.HealthHandler)
-	mux.HandleFunc("POST /register", authHandler.Register)
-	mux.HandleFunc("POST /login", authHandler.Login)
+	mux.Handle("POST /register", middleware.RateLimit(redisLimiter, "register", 3, time.Minute)(http.HandlerFunc(authHandler.Register)))
+	mux.Handle(
+		"POST /login", middleware.RateLimit(redisLimiter, "login", 5, time.Minute)(http.HandlerFunc(authHandler.Login)),
+	)
 	mux.Handle(
 		"GET /profile", middleware.AuthMiddleware([]byte(jwtSecret), sessionStore)(http.HandlerFunc(handler.ProfileHandler)),
 	)
