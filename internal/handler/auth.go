@@ -15,17 +15,14 @@ type RegisterRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
-
 type RegisterResponse struct {
 	UserID  int64  `json:"user_id"`
 	Message string `json:"message"`
 }
-
 type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
-
 type AuthService interface {
 	RegisterUser(
 		ctx context.Context,
@@ -74,7 +71,7 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		log.Println("Registration failed: %v", err)
+		log.Printf("Registration failed: %v", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -106,7 +103,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid email and password", http.StatusUnauthorized)
 			return
 		}
-		log.Println("login failed: %v", err)
+		log.Printf("login failed: %v", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 
