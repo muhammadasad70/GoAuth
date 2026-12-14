@@ -13,7 +13,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// Fake PostgreSQL repository
 type fakeUserRepo struct {
 	user model.User
 	err  error
@@ -37,7 +36,6 @@ func (f *fakeUserRepo) GetUserByEmail(
 	return f.user, nil
 }
 
-// Fake Redis session store
 type fakeSessionStore struct {
 	createdUserID int64
 	createdID     string
@@ -181,8 +179,6 @@ func TestLoginUser(t *testing.T) {
 			if result.AccesseToken == "" {
 				t.Fatal("expected an access token")
 			}
-
-			// Verify the generated JWT matches the Redis session.
 			userID, sessionID, err := token.ValidateAccessToken(
 				result.AccesseToken,
 				secret,
