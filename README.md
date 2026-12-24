@@ -1,167 +1,238 @@
-<div align="center">
+# GoAuth
 
-# 🔐 GoAuth
-
-**A containerized authentication REST API built with Go**
-
-JWT-based authentication · PostgreSQL persistence · Redis-backed sessions · Rate limiting · Docker · GitHub Actions · AWS EC2
-
-![Go](https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white)
+[![GoAuth CI](https://github.com/muhammadasad70/GoAuth/actions/workflows/ci.yml/badge.svg)](https://github.com/muhammadasad70/GoAuth/actions/workflows/ci.yml)
+![Go](https://img.shields.io/badge/Go-Backend-00ADD8?logo=go&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)
 
-[Explore the code](https://github.com/muhammadasad70/GoAuth) · [CI workflows](https://github.com/muhammadasad70/GoAuth/actions) · [Container package](https://github.com/muhammadasad70/GoAuth/pkgs/container/goauth)
+**GoAuth** is a containerized authentication REST API built with Go, PostgreSQL and Redis. It provides password-based registration and login, signed JWT access tokens, Redis-backed session validation and revocation, and per-IP rate limiting.
 
-</div>
+The project demonstrates backend engineering practices beyond CRUD: layered application design, dependency injection, database migrations, automated tests, GitHub Actions CI, container image publishing to GHCR, and a tested deployment on AWS EC2.
 
-## Overview
-
-GoAuth is a backend-focused authentication service demonstrating how to build and operate a Go REST API with persistent user data, JWT-based access control, Redis-backed session management, and containerized infrastructure. It also includes automated CI checks and container-image publishing.
-
-This is a **portfolio/learning project**, not a security-audited drop-in authentication product.
+> **Deployment status:** The application has been deployed and its core authentication flow verified on AWS EC2. **Public HTTPS access and automated CD to EC2 are not yet configured.** This is a learning/portfolio project, not an audited production authentication service.
 
 ## Features
 
-- **User registration and login** with securely hashed passwords.
-- **JWT access-token authentication** for protected routes.
-- **Redis-backed session management** and authenticated logout.
-- **Redis-based request rate limiting** for registration and login.
-- **PostgreSQL persistence** and versioned SQL migrations.
-- **Layered Go codebase** separating HTTP handlers, business logic, repositories, middleware, and infrastructure.
-- **Docker Compose** services for the API, PostgreSQL, and Redis.
-- **GitHub Actions CI** for building, vetting, and testing Go code, plus publishing a Docker image to GitHub Container Registry (GHCR).
-- **AWS EC2 deployment** using Docker Compose.
+- **Registration:** Email validation, password-length validation, bcrypt password hashing, PostgreSQL persistence.
+- **Login:** Credential verification and HS256 JWT issuance, with a **15-minute access-token lifetime**.
+- **Revocable sessions:** Cryptographically random session IDs stored in Redis with a TTL; protected endpoints validate both the JWT and the Redis session.
+- **Logout:** Deletes the Redis session, invalidating the corresponding JWT before its expiration.
+- **Rate limiting:** Redis-backed fixed-window per-client-IP limits (registration: **3/min**, login: **5/min**).
+- **Migrations:** Versioned SQL migrations run as a dedicated Docker Compose service before the API starts.
+- **CI and containers:** GitHub Actions runs build, vet and tests, then builds an AMD64 image and publishes it to GitHub Container Registry on pushes to `main`.
+
+## Tech stack
+
+| Layer | Technology |
+| --- | --- |
+| Language / HTTP | Go, `net/http` |
+| Database | PostgreSQL 16, `pgx` |
+| Cache / sessions / rate limiting | Redis 7, `go-redis` |
+| Authentication | JWT (`golang-jwt/jwt/v5`), bcrypt |
+| Containers | Docker, Docker Compose |
+| Migrations | `golang-migrate` |
+| CI / image registry | GitHub Actions, GHCR |
+| Deployment validated on | AWS EC2, Ubuntu Linux |
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    C[API Client] -->|HTTP / JSON| A[Go API · net/http]
-    A --> H[Handlers & Middleware]
-    H --> S[Authentication Service]
-    S --> P[(PostgreSQL 16 · Users)]
-    S --> R[(Redis 7 · Sessions)]
-    H --> L[(Redis 7 · Rate Limits)]
+    Client[HTTP client] --> API[GoAuth net/http API]
+    API --> RateLimit[Redis rate-limit middleware]
+    RateLimit --> Handler[HTTP handlers]
+    Handler --> Service[Auth service]
+    Service --> Repo[User repository]
+    Repo --> DB[(PostgreSQL)]
+    Service --> Sessions[Redis session store]
+    Sessions --> Redis[(Redis)]
+    API --> JWT[JWT validation middleware]
+    JWT --> Redis
+    Migrate[Migration container] --> DB
 ```
 
-The application uses the Go standard library's `net/http` router. Database access uses `pgx`, JWTs use `golang-jwt/jwt/v5`, and Redis access uses `go-redis`.
+For deployment, the GoAuth image is built by GitHub Actions, published to **GHCR**, and pulled by Docker Compose on an **AWS EC2 instance**. PostgreSQL and Redis run as separate containers. The EC2 Compose configuration binds the API to `127.0.0.1:8080` so it is not directly published to the internet.
 
-## Tech Stack
+## API endpoints
 
-| Layer | Technology |
-| --- | --- |
-| Language & HTTP | Go, `net/http` |
-| Database | PostgreSQL 16, `pgx/v5` |
-| Cache / Sessions / Rate limiting | Redis 7, `go-redis/v9` |
-| Authentication | JWT, bcrypt |
-| Containerization | Docker, Docker Compose |
-| CI & Registry | GitHub Actions, GitHub Container Registry |
-| Hosting | AWS EC2 |
-
-## API Endpoints
-
-| Method | Route | Purpose | Authentication |
+| Method | Route | Authentication | Description |
 | --- | --- | --- | --- |
-| `GET` | `/health` | Health check | No |
-| `POST` | `/register` | Create a user account | No |
-| `POST` | `/login` | Authenticate a user | No |
-| `GET` | `/profile` | Get an authenticated profile | Bearer token |
-| `POST` | `/logout` | End the authenticated session | Bearer token |
+| `GET` | `/health` | No | Health check |
+| `POST` | `/register` | No | Create an account |
+| `POST` | `/login` | No | Obtain a JWT and Redis session |
+| `GET` | `/profile` | Bearer JWT | Access a protected profile |
+| `POST` | `/logout` | Bearer JWT | Revoke the current session |
 
-The register and login endpoints have Redis-backed rate limits; see [`cmd/api/main.go`](./cmd/api/main.go) for the current configuration and routes.
+### Example requests
 
-## Run Locally
+**Health check**
 
-**Prerequisites:** Docker with Docker Compose (or Go 1.26+ if running the API outside Docker).
+```bash
+curl -i http://localhost:8080/health
+```
 
-1. Clone this repository:
+The body is plain text: `GoAuth api is running`.
 
-   ```bash
-   git clone https://github.com/muhammadasad70/GoAuth.git
-   cd GoAuth
-   ```
+**Register**
 
-2. Create a local environment file using `.env.example`:
+```bash
+curl -i -X POST http://localhost:8080/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.com","password":"ExamplePass123!"}'
+```
 
-   ```bash
-   cp .env.example .env
-   ```
+Expected on success: **`201 Created`**, with a JSON response containing `user_id` and `message`.
 
-   Set `DB_PASSWORD` to a local PostgreSQL password and `JWT_SECRET` to a **random value of at least 32 bytes**. You can generate a suitable secret with `openssl rand -hex 32`.
+**Login**
 
-3. Start infrastructure:
+```bash
+curl -i -X POST http://localhost:8080/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@example.com","password":"ExamplePass123!"}'
+```
 
-   ```bash
-   docker compose up -d db redis
-   ```
+Expected on success: **`200 OK`**, with fields `user_id`, `access_token`, `token_type` and `expire_in` (seconds; current implementation uses this exact key).
 
-4. Apply database migrations:
+**Protected profile and logout**
 
-   ```bash
-   docker compose --profile tools run --rm migrate
-   ```
+```bash
+# Use the access_token returned by /login; do not commit or share it.
+read -rsp 'JWT: ' TOKEN; echo
+curl -i http://localhost:8080/profile -H "Authorization: Bearer $TOKEN"
+curl -i -X POST http://localhost:8080/logout -H "Authorization: Bearer $TOKEN"
+curl -i http://localhost:8080/profile -H "Authorization: Bearer $TOKEN"
+unset TOKEN
+```
 
-5. Build and start the API:
+Expected status sequence: **`200` → `204` → `401`**. Run the commands promptly because access tokens expire after 15 minutes.
 
-   ```bash
-   docker compose up --build -d api
-   ```
+## Getting started (Docker Compose)
 
-6. Check the service:
+### Prerequisites
 
-   ```bash
-   curl http://localhost:8080/health
-   ```
+- Git
+- Docker Engine / Docker Desktop with Compose v2
+- Access to the public GHCR image `ghcr.io/muhammadasad70/goauth:latest`
 
-> **Note for maintainers:** Before publishing these commands as a verified quick start, correct the `migrate` service's self-referential `depends_on` entry in `compose.yaml` and run them from a clean checkout. At present, `migrate` incorrectly lists itself as a dependency.
+### 1. Clone the repository
 
-Stop the local stack with `docker compose down`. To keep your database data, **do not** use `-v`.
+```bash
+git clone https://github.com/muhammadasad70/GoAuth.git
+cd GoAuth
+```
 
-## Run Checks
+### 2. Configure local secrets
+
+Create a `.env` file in the repository root. This file is ignored by Git.
+
+```bash
+umask 077
+printf 'DB_PASSWORD=%s\nJWT_SECRET=%s\n' \
+  "$(openssl rand -hex 24)" \
+  "$(openssl rand -hex 32)" > .env
+```
+
+The Compose file supplies `DATABASE_URL` and `REDIS_ADDR` internally. The application requires `JWT_SECRET` to be at least 32 bytes. Never commit real credentials or paste them into issues or logs.
+
+### 3. Start services
+
+```bash
+docker compose config --quiet
+docker compose pull
+docker compose up -d --no-build
+docker compose ps -a
+```
+
+Expected: `db` and `redis` healthy; `migrate` **exited (0)**; `api` running. The migration service runs on startup and exits once schema updates have completed.
+
+> **Private-image note:** If the GHCR package is private, pulling requires GitHub package read access. You can alternatively build your own image with `docker compose build` after adapting the API service configuration for local builds.
+
+### 4. Verify
+
+```bash
+curl -i http://localhost:8080/health
+```
+
+The Compose configuration publishes **only to the host loopback interface** (`127.0.0.1:8080`). This is intended for local checks or a future HTTPS reverse proxy; it is **not** a public endpoint.
+
+### 5. Inspect and stop
+
+```bash
+docker compose logs --tail=50 api
+docker compose down
+```
+
+`docker compose down` leaves named PostgreSQL and Redis volumes intact. **Do not use `down -v` unless you intend to delete persisted data.**
+
+## Local testing
 
 ```bash
 go test ./...
+go test ./... -race
+go test ./... -cover
 go vet ./...
-go build ./cmd/api
 ```
 
-## CI and Container Publishing
+The test suite includes JWT/token, AuthService (with fake dependencies), and HTTP-handler checks. The test suite is still being expanded; comprehensive integration, load and security testing are future work.
 
-GitHub Actions runs build, vet, and test checks. The container image is published to GitHub Container Registry:
+## CI and image publishing
 
-```text
-ghcr.io/muhammadasad70/goauth:latest
-```
+The [GitHub Actions workflow](https://github.com/muhammadasad70/GoAuth/actions/workflows/ci.yml) runs on pushes and pull requests targeting `main`. It:
 
-See [Actions](https://github.com/muhammadasad70/GoAuth/actions) for workflow runs. Publishing a container image does **not** automatically imply continuous deployment to AWS.
+1. Downloads dependencies and compiles GoAuth.
+2. Runs `go vet` and automated tests.
+3. Builds a Linux AMD64 container image.
+4. Publishes `ghcr.io/muhammadasad70/goauth:latest` on pushes to `main`.
 
-## Deployment Note
+**CI is implemented.** Automated deployment from GitHub Actions to AWS EC2 (**CD**) is not yet implemented.
 
-GoAuth has been deployed on an AWS EC2 instance with Docker Compose, PostgreSQL, and Redis. **There is currently no public HTTPS demo URL advertised here**; the API should not be exposed publicly until HTTPS, appropriate network rules, and production secrets have been verified.
+## Deployment notes
 
-## Security Notes
+The AWS deployment was validated on a small EC2 instance running Docker Compose with separate GoAuth, PostgreSQL and Redis containers. The instance used a prebuilt image from GHCR to avoid compiling Go on a memory-constrained server. Health, registration, login, protected profile and logout were verified from the EC2 host.
 
-- Never commit `.env`, passwords, JWT secrets, private SSH keys, or real user data.
-- Generate fresh secrets per environment; keep production values outside Git.
-- Use HTTPS before transmitting credentials or bearer tokens over the public internet.
-- Review authentication, session invalidation, rate limiting, and deployment settings before production use.
+- The API is bound to `127.0.0.1:8080`; an HTTPS reverse proxy and public domain/hostname are **pending**.
+- Database and Redis ports are **not** published to the EC2 host.
+- Keep SSH access restricted to trusted IPs and use strong per-environment secrets.
+- For a real public deployment, add HTTPS, monitoring, backups, secrets management and operational hardening before handling real user data.
 
-## Project Structure
+## Project layout
 
 ```text
 GoAuth/
-├── .github/workflows/   # CI workflows
-├── cmd/api/             # Application entry point
-├── internal/            # Application packages
-├── migrations/          # SQL migrations
-├── Dockerfile           # Multi-stage API image build
-├── compose.yaml         # Local infrastructure stack
+├── .github/workflows/ci.yml    # CI and GHCR publication
+├── cmd/api/                    # Application entry point
+├── internal/
+│   ├── cache/                  # Redis client
+│   ├── config/                 # App configuration
+│   ├── database/               # PostgreSQL connection
+│   ├── handler/                # HTTP handlers
+│   ├── middleware/             # JWT authentication, rate limits
+│   ├── model/                  # Domain models
+│   ├── ratelimit/              # Redis rate-limit implementation
+│   ├── repository/             # Persistence
+│   ├── service/                # Business logic
+│   ├── session/                # Redis sessions
+│   └── token/                  # JWT issuance and verification
+├── migrations/                 # SQL migration versions
+├── compose.yaml
+├── Dockerfile
 ├── go.mod
-└── README.md
+└── go.sum
 ```
 
-## Author
+## Roadmap
 
-Developed by [Muhammad Asad](https://github.com/muhammadasad70) as a hands-on Go backend engineering project.
+- [x] JWT authentication with Redis-backed session revocation
+- [x] Per-IP Redis rate limiting
+- [x] Docker Compose and database migrations
+- [x] Automated Go CI and GHCR image publishing
+- [x] Tested deployment on AWS EC2
+- [ ] Public HTTPS reverse proxy and domain/hostname
+- [ ] Automated CD to AWS
+- [ ] Broader integration and security tests
+- [ ] Operational monitoring, backup/recovery and production hardening
+
+---
+
+Built as a hands-on Go backend engineering project. Feedback and contributions are welcome.
